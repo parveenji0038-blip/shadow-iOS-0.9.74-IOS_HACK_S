@@ -1,0 +1,48 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip source
+        run: |
+          ZIP=$(find . -maxdepth 2 -name "*.zip" -not -path './.git/*' | head -n 1)
+          echo "Zip: $ZIP"
+          [ -n "$ZIP" ] || { echo "ERROR: zip repo me nahi mili"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+          SCRIPT=$(find "$RUNNER_TEMP/src" -name build.sh | head -n 1)
+          [ -n "$SCRIPT" ] || { echo "ERROR: zip me build.sh nahi mila"; exit 1; }
+          DIR=$(dirname "$SCRIPT")
+          echo "SRC_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Project folder: $DIR"
+
+      - name: Select newest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          echo "Using $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build IPA
+        working-directory: ${{ env.SRC_DIR }}
+        env:
+          WQ_SKIP_PREFLIGHT: "1"
+        run: |
+          chmod +x build.sh
+          ./build.sh
+          ls -la *.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadowiOS-ipa
+          path: ${{ env.SRC_DIR }}/*.ipa
